@@ -2020,6 +2020,28 @@ def robot_hold_recheck_result(
     return SchedulerHaltRecheckResult(True, "cleared_docked", robot_state)
 
 
+def robot_error_hold_reason(recheck: SchedulerHaltRecheckResult) -> str:
+    """Name what blocks an error hold now, not the error that started it.
+
+    The fault often clears while the robot is still away from its charger. The
+    original error stays the reason only while a robot reports one, or while its
+    error sensor cannot confirm that it has cleared.
+    """
+
+    if recheck.robot_state != "error":
+        if recheck.reason in {"robot_not_docked_or_cleaning", "robot_servicing"}:
+            return "scheduler held until robot is docked and charging"
+        if recheck.reason == "robot_state_unavailable":
+            return "scheduler held while robot is unavailable"
+        if recheck.reason in {
+            "robot_state_not_stable",
+            "startup_settling",
+            "cleared_docked",
+        }:
+            return "scheduler held while confirming robot dock"
+    return "scheduler held after robot error"
+
+
 def offline_held_recovery_outcome(
     robot_state: str | None,
     hold_phase: str | None,

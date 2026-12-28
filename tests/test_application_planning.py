@@ -115,6 +115,63 @@ def occurrence(
 
 
 class RobotReadinessTests(unittest.IsolatedAsyncioTestCase):
+    def test_error_hold_reason_follows_live_dock_evidence(self) -> None:
+        app = planning_application()
+        original = app.discovery.robots["vacuum.alpha"]
+        held = replace(
+            original,
+            adapter_capabilities=replace(
+                original.adapter_capabilities,
+                completion_status_entity_id="sensor.alpha_status",
+                terminal_completion_states=frozenset({"charging", "charging_complete"}),
+                error_entity_ids=("sensor.alpha_error",),
+            ),
+        )
+        app.state.robot_holds[held.registry_id] = RobotHold("robot_error", "held")
+        for vacuum, status, error, expected in (
+            (
+                "error",
+                "error",
+                "main_brush_jammed",
+                "scheduler held after robot error",
+            ),
+            (
+                "idle",
+                "charger_disconnected",
+                "none",
+                "scheduler held until robot is docked and charging",
+            ),
+            (
+                "docked",
+                "washing_the_mop",
+                "none",
+                "scheduler held until robot is docked and charging",
+            ),
+            (
+                "docked",
+                "charging",
+                "none",
+                "scheduler held while confirming robot dock",
+            ),
+            (
+                "unavailable",
+                "unavailable",
+                "unavailable",
+                "scheduler held while robot is unavailable",
+            ),
+        ):
+            with self.subTest(vacuum=vacuum, status=status):
+                for entity_id, value in {
+                    "vacuum.alpha": vacuum,
+                    "sensor.alpha_status": status,
+                    "sensor.alpha_error": error,
+                }.items():
+                    app.hass.states.values[entity_id] = SimpleNamespace(
+                        state=value, last_changed=NOW
+                    )
+                self.assertEqual(app._robot_technically_ready(held), (False, expected))
+                self.assertIn(held.registry_id, app.state.robot_holds)
+
     def test_every_scheduled_readiness_gate_has_a_stable_reason(self) -> None:
         def evaluate(configure):
             app = planning_application()
@@ -169,7 +226,7 @@ class RobotReadinessTests(unittest.IsolatedAsyncioTestCase):
                 lambda app, item: app.state.robot_holds.__setitem__(
                     item.registry_id, RobotHold("robot_error", "held")
                 ),
-                "scheduler held after robot error",
+                "scheduler held while confirming robot dock",
             ),
             (
                 lambda app, item: app.state.robot_holds.__setitem__(

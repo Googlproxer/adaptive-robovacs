@@ -15,6 +15,7 @@ from homeassistant.components.binary_sensor import BinarySensorDeviceClass
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.components.vacuum import VacuumEntityFeature
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -23,6 +24,7 @@ from homeassistant.helpers import issue_registry as ir
 from probatio.error import MultipleInvalid
 
 from custom_components.adaptive_robovacs.application import SchedulerApplication
+from custom_components.adaptive_robovacs.button import _ResumeButton
 from custom_components.adaptive_robovacs.commands import (
     AcknowledgeRoomRecoveryCommand,
     CommandResult,
@@ -248,6 +250,50 @@ class HomeAssistantSurfaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(result.as_response()["cleared"])
             app._async_dispatch.assert_not_awaited()
         finally:
+            app.begin_shutdown()
+            await app.async_shutdown()
+
+    async def test_recheck_press_reports_a_robot_that_is_off_its_charger(self) -> None:
+        from tests.test_room_recovery import recovery_application
+
+        fixture = recovery_application()
+        entry = MockConfigEntry(
+            domain=DOMAIN, entry_id="entry-undocked", data={"observe_only": False}
+        )
+        entry.add_to_hass(self.hass)
+        app = SchedulerApplication(self.hass, entry)
+        app.state = fixture.state
+        app.discovery = fixture.discovery
+        app.async_refresh_discovery = AsyncMock()
+        app._async_dispatch = AsyncMock()
+        for entity_id, value in fixture.hass.states.values.items():
+            self.hass.states.async_set(entity_id, value.state)
+        coordinator = AdaptiveRoboVacsCoordinator(app)
+        try:
+            await app.async_execute(
+                EvaluateCommand(EvaluationMode.PREVIEW, EvaluationCause.SERVICE)
+            )
+            self.assertEqual(
+                coordinator.data.robots[0].reason, "scheduler held after robot error"
+            )
+            for entity_id, value in {
+                "vacuum.alpha": "idle",
+                "sensor.alpha_status": "charger_disconnected",
+                "sensor.alpha_error": "none",
+            }.items():
+                self.hass.states.async_set(entity_id, value)
+            with self.assertRaises(ServiceValidationError) as raised:
+                await _ResumeButton(coordinator).async_press()
+            self.assertEqual(
+                str(raised.exception),
+                "Some holds cannot be released yet. "
+                "Alpha: scheduler held until robot is docked and charging",
+            )
+            self.assertIn("registry-alpha", app.state.robot_holds)
+            self.assertIn("study", app.state.room_recoveries)
+            app._async_dispatch.assert_not_awaited()
+        finally:
+            coordinator.close()
             app.begin_shutdown()
             await app.async_shutdown()
 

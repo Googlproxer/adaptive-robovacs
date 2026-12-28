@@ -21,6 +21,7 @@ from .snapshots import (
     EffectiveRobotProfileView,
     FaultView,
     FloorPlanView,
+    IntegrationSnapshot,
     ManualAuditView,
     OccupancyQualityView,
     OpportunityView,
@@ -39,6 +40,29 @@ from .snapshots import (
 
 def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value else None
+
+
+def recheck_blocked_message(snapshot: IntegrationSnapshot) -> str:
+    """Explain what an explicit recheck could not release, in safe public terms."""
+
+    held = [robot for robot in snapshot.robots if robot.scheduler_hold or robot.failure]
+    held_names = {robot.name for robot in held}
+    # A room interrupted on a held robot waits for the same thing as that robot.
+    rooms = [
+        *snapshot.scheduler.room_faults,
+        *(
+            recovery.failure
+            for recovery in snapshot.scheduler.room_recoveries
+            if recovery.failure.robot_name not in held_names
+        ),
+    ]
+    blockers = [f"{robot.name}: {robot.reason}" for robot in held] + [
+        f"{fault.room_name or 'Room'}: {fault.failure_summary.rstrip('.')}"
+        for fault in rooms
+    ]
+    return "Some holds cannot be released yet. " + (
+        "; ".join(blockers) or "Check Repairs for details"
+    )
 
 
 def robot_water_attributes(item: RobotWaterView | None) -> dict[str, object]:

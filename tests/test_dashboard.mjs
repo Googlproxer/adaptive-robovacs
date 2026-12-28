@@ -339,6 +339,25 @@ test("vacuum card presents the managed queue and battery learning", () => {
   assert.ok(configuration.entities.every((row) => !row.entity.includes("robot_two")));
 });
 
+test("vacuum card explains a scheduler hold only while one is active", () => {
+  const states = baseStates();
+  const status = states["sensor.robot_one_status"].attributes;
+  const holdRow = () => configure(VacuumCard, { vacuum_entity_id: "vacuum.robot_one" }, states)
+    .configuration.entities.find((row) => row.attribute === "reason");
+  status.reason = "scheduler held until robot is docked and charging";
+  assert.equal(holdRow(), undefined);
+  status.scheduler_hold = { reason: "robot_error", phase: "held" };
+  status.water_issue_summary = "Refill and refit the clean-water tank";
+  status.mop_profile_summary = "Mop mode with suction off";
+  const { configuration } = configure(VacuumCard, { vacuum_entity_id: "vacuum.robot_one" }, states);
+  assert.deepEqual({ ...configuration.entities[1] }, {
+    type: "attribute",
+    entity: "sensor.robot_one_status",
+    attribute: "reason",
+    name: "Hold reason",
+  });
+});
+
 test("vacuum card labels cached water snapshots and verification separately", () => {
   const states = baseStates();
   Object.assign(states["sensor.robot_one_status"].attributes, {

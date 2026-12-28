@@ -5,6 +5,24 @@ All notable changes to Adaptive RoboVacs are documented here. The project uses
 index; detailed upgrade, deployment, and validation notes for releases from
 v1.3.0 onward remain in [`docs/releases`](docs/releases/).
 
+## [1.22.2] - 2026-12-28
+
+- Explain why **Recheck and resume** could not release a robot or room instead of
+  finishing silently.
+- Report what a robot error hold is waiting for now, such as docking and charging,
+  instead of repeating an error that has already cleared. Show it as a
+  **Hold reason** on the vacuum card.
+- Refresh the test environment to Core 2026.12.3 and its native Roborock library.
+
+Detailed notes: [`docs/releases/v1.22.2.md`](docs/releases/v1.22.2.md).
+
+## [1.22.1] - 2026-11-16
+
+- Honor the desired cleaning window for rooms with unavailable occupancy sensors
+  in managed cleaning runs, queue rechecks and forecast previews.
+
+Detailed notes: [`docs/releases/v1.22.1.md`](docs/releases/v1.22.1.md).
+
 ## [1.22.0] - 2026-11-09
 
 - Exclude detections in confirmed cleaning rooms until observed docking, using

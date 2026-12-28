@@ -45,11 +45,12 @@ automatically on supported versions.
 
 ## Installation
 
-Requires Home Assistant 2026.11.0 or newer. Version 1.22.1 restores the
-desired-window policy for rooms with unavailable occupancy sensors in managed
-cleaning runs, including queue rechecks and previews. It retains v1.22.0's
-exclusion of cleaning detections until observed docking, then rechecks
-persistent occupancy.
+Requires Home Assistant 2026.11.0 or newer. Version 1.22.2 explains what a held
+robot is waiting for, in its status and when **Recheck and resume** cannot
+release it. It retains v1.22.1's desired-window policy for rooms with
+unavailable occupancy sensors in managed cleaning runs, including queue rechecks
+and previews, and v1.22.0's exclusion of cleaning detections until observed
+docking, then rechecks persistent occupancy.
 The robot's registry-assigned home room receives a three-minute sensor cooldown.
 Known physical jobs supply room identity even without native location reporting;
 external cleans require supported registry-mapped room evidence. Short transit
@@ -58,7 +59,7 @@ It retains v1.20.3's cached history validation and atomic progress checkpoints.
 Water warnings, sparse dock-water snapshots,
 consolidated water notifications, automatic wash verification, managed multi-room
 queues, and learned battery budgeting remain available.
-See the [release notes](docs/releases/v1.22.1.md) and
+See the [release notes](docs/releases/v1.22.2.md) and
 [migration guide](docs/migration-v1.22.0.md) before activation.
 
 1. Copy `custom_components/adaptive_robovacs` to your Home Assistant
@@ -141,11 +142,15 @@ mapping problem, then use the scoped Repair flow or the dashboard's confirmed
 **Recheck and resume** action. The global action rechecks every durable robot
 hold, dispatch fault, and room recovery. It clears safe, stale holds and resets
 abandoned attempts without crediting a clean; anything that cannot be cleared
-remains held and gets a scoped Repair explaining why. A tracked room error is
-represented by its room recovery Repair; the generic robot-hold Repair is used
-only when no matching active room recovery owns the interruption. The recheck
-never sends a test clean, preserves the normal occupancy/window/battery/mode
-gates, and keeps the failed room due after scheduling is explicitly resumed.
+remains held and gets a scoped Repair explaining why. The action also reports
+each robot or room it could not release and what it is waiting for, and the
+vacuum card shows a held robot's **Hold reason** under its status. After its
+error clears, a Roborock stays held until it resumes cleaning or is docked and
+charging. A tracked room error is represented by its room recovery Repair; the
+generic robot-hold Repair is used only when no matching active room recovery
+owns the interruption. The recheck never sends a test clean, preserves the
+normal occupancy/window/battery/mode gates, and keeps the failed room due after
+scheduling is explicitly resumed.
 
 Each room now has one cadence and one ordered program: vacuum only, mop only,
 vacuum then mop, or mop then vacuum. Every stage is a separate physical start

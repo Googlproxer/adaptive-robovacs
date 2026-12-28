@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from homeassistant.components.button import ButtonEntity
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .commands import (
@@ -19,6 +20,7 @@ from .entity import (
     robot_unique_fragment,
 )
 from .models import EvaluationCause, EvaluationMode
+from .presentation import recheck_blocked_message
 from .runtime_data import AdaptiveRoboVacsConfigEntry
 
 PARALLEL_UPDATES = 0
@@ -49,7 +51,9 @@ class _ResumeButton(AdaptiveEntity, ButtonEntity):
         )
 
     async def async_press(self) -> None:
-        await self.coordinator.async_execute(RecheckAndResumeCommand())
+        result = await self.coordinator.async_execute(RecheckAndResumeCommand())
+        if result is None or not result.as_response().get("cleared"):
+            raise ServiceValidationError(recheck_blocked_message(self.coordinator.data))
 
 
 class _StopAndReturnButton(AdaptiveEntity, ButtonEntity):

@@ -853,6 +853,14 @@ class AdaptiveRoboVacsVacuumCard extends AdaptiveRoboVacsCardBase {
         name: "⚠ Water needs attention",
       });
     }
+    if (status?.attrs?.scheduler_hold && status.attrs.reason) {
+      entityRows.splice(1, 0, {
+        type: "attribute",
+        entity: status.entityId,
+        attribute: "reason",
+        name: "Hold reason",
+      });
+    }
     return entityRows.length
       ? this._entitiesConfiguration(this._title(), entityRows)
       : this._messageConfiguration(

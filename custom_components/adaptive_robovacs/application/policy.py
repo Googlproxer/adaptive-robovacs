@@ -37,6 +37,7 @@ from ..models import (
     OccurrenceSource,
     ResolvedDailyWindow,
     RoomObservation,
+    SchedulerHaltRecheckResult,
     cleaning_profile_is_supported,
     cleaning_profile_sources,
     desired_window_allows,
@@ -56,6 +57,7 @@ from ..models import (
     requested_cleaning_profile,
     resolve_adjacency,
     resolve_cleaning_profile,
+    robot_error_hold_reason,
     stage_pass_count,
     stage_status_allows_dispatch,
     startup_dispatch_allowed,
@@ -128,6 +130,10 @@ class ApplicationPolicyMixin:
     _planning_forecasts: dict[tuple[str, datetime, float], Forecast] | None = None
 
     if TYPE_CHECKING:
+
+        def _robot_hold_recheck(
+            self, robot: DiscoveredRobot, now: datetime
+        ) -> SchedulerHaltRecheckResult: ...
 
         def _observe_attributed_room(
             self,
@@ -310,7 +316,9 @@ class ApplicationPolicyMixin:
             if hold.phase == "completion_pending":
                 return False, "held clean awaiting physical completion"
             if hold.reason == "robot_error":
-                return False, "scheduler held after robot error"
+                return False, robot_error_hold_reason(
+                    self._robot_hold_recheck(robot, _now())
+                )
             if map_recovery_hold_is_manual(hold.reason):
                 return False, "map selection confirmation pending"
             return False, "scheduler held while robot is paused"

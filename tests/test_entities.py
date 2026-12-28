@@ -6,15 +6,18 @@ import unittest
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from custom_components.adaptive_robovacs import button, number, select, sensor
 from custom_components.adaptive_robovacs import switch as switch_platform
 from custom_components.adaptive_robovacs.commands import (
+    CommandResult,
     EvaluateCommand,
     ManualCleanRoomCommand,
+    RecheckAndResumeCommand,
     SetGlobalCommand,
     SetRobotSettingCommand,
     SetRoomSettingCommand,
@@ -511,6 +514,73 @@ class EntityPresentationTests(unittest.IsolatedAsyncioTestCase):
         ).async_press()
         self.assertIsInstance(self.coordinator.commands[-2], EvaluateCommand)
         self.assertIsInstance(self.coordinator.commands[-1], ManualCleanRoomCommand)
+
+    async def test_recheck_button_is_silent_once_every_hold_is_released(self) -> None:
+        self.coordinator.async_execute = AsyncMock(
+            return_value=CommandResult.from_mapping({"cleared": True})
+        )
+        await button._ResumeButton(self.coordinator).async_press()
+        self.coordinator.async_execute.assert_awaited_once_with(
+            RecheckAndResumeCommand()
+        )
+
+    async def test_recheck_button_explains_each_remaining_hold(self) -> None:
+        self.coordinator.async_execute = AsyncMock(
+            return_value=CommandResult.from_mapping({"cleared": False})
+        )
+        failure = FaultView(
+            "room_error_recovery",
+            "The vacuum reported a jammed brush.",
+            WHEN,
+            "awaiting_safe_dock",
+            "Alpha",
+            "Study",
+        )
+        robot = self.coordinator.data.robots[0]
+        robot.scheduler_hold = RobotHoldView("robot_error", "held", WHEN, WHEN, None)
+        robot.reason = "scheduler held until robot is docked and charging"
+        recovery = RoomRecoveryView(
+            "episode", "occurrence", 0, CleaningOperation.VACUUM, None, failure
+        )
+        self.coordinator.data.scheduler = replace(
+            self.coordinator.data.scheduler, room_recoveries=(recovery,)
+        )
+        press = button._ResumeButton(self.coordinator).async_press
+        with self.assertRaises(ServiceValidationError) as raised:
+            await press()
+        # The room waits on the same robot, so it must not repeat the old error.
+        self.assertEqual(
+            str(raised.exception),
+            "Some holds cannot be released yet. "
+            "Alpha: scheduler held until robot is docked and charging",
+        )
+
+        robot.scheduler_hold = None
+        self.coordinator.data.scheduler = replace(
+            self.coordinator.data.scheduler,
+            room_faults=(replace(failure, failure_summary="The room is not mapped."),),
+        )
+        with self.assertRaises(ServiceValidationError) as raised:
+            await press()
+        self.assertEqual(
+            str(raised.exception),
+            "Some holds cannot be released yet. "
+            "Study: The room is not mapped; "
+            "Study: The vacuum reported a jammed brush",
+        )
+
+    async def test_recheck_button_points_to_repairs_without_a_known_blocker(
+        self,
+    ) -> None:
+        self.coordinator.async_execute = AsyncMock(
+            return_value=CommandResult.from_mapping({"cleared": False})
+        )
+        with self.assertRaises(ServiceValidationError) as raised:
+            await button._ResumeButton(self.coordinator).async_press()
+        self.assertEqual(
+            str(raised.exception),
+            "Some holds cannot be released yet. Check Repairs for details",
+        )
 
     def test_dynamic_addition_deduplicates_existing_entities(self) -> None:
         added = []

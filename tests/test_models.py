@@ -833,6 +833,36 @@ class CadenceTests(unittest.TestCase):
                 self.assertFalse(result.cleared)
                 self.assertEqual(result.reason, reason)
 
+    def test_error_hold_reason_names_what_still_blocks_release(self) -> None:
+        error = "scheduler held after robot error"
+        dock = "scheduler held until robot is docked and charging"
+        confirming = "scheduler held while confirming robot dock"
+        for reason, state, expected in (
+            ("robot_error_present", "error", error),
+            ("robot_error_present", "docked", error),
+            ("robot_error_unavailable", "docked", error),
+            # A robot without an error sensor reports its fault only as a state.
+            ("robot_not_docked_or_cleaning", "error", error),
+            ("robot_not_docked_or_cleaning", "idle", dock),
+            ("robot_not_docked_or_cleaning", "returning", dock),
+            ("robot_servicing", "docked", dock),
+            (
+                "robot_state_unavailable",
+                "unavailable",
+                "scheduler held while robot is unavailable",
+            ),
+            ("robot_state_not_stable", "docked", confirming),
+            ("startup_settling", "docked", confirming),
+            ("cleared_docked", "docked", confirming),
+        ):
+            with self.subTest(reason=reason, state=state):
+                self.assertEqual(
+                    models.robot_error_hold_reason(
+                        models.SchedulerHaltRecheckResult(False, reason, state)
+                    ),
+                    expected,
+                )
+
     def test_observed_cleaning_can_release_a_hold_without_dispatch_gates(self) -> None:
         result = models.robot_hold_recheck_result(
             "cleaning",

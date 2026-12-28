@@ -567,6 +567,43 @@ class ApplicationFaultMixin:
             await self._async_clear_robot_fault(robot, room)
             return result
 
+    def _robot_hold_recheck(
+        self, robot: DiscoveredRobot, now: datetime
+    ) -> SchedulerHaltRecheckResult:
+        """Classify current physical evidence without changing the hold."""
+
+        state = self.hass.states.get(robot.entity_id)
+        capabilities = robot.adapter_capabilities
+        status_id = (
+            capabilities.completion_status_entity_id or capabilities.readiness_entity_id
+        )
+        ready_states = (
+            capabilities.terminal_completion_states
+            if capabilities.completion_status_entity_id
+            else capabilities.readiness_states
+        )
+        status = self.hass.states.get(status_id) if status_id else None
+        return robot_hold_recheck_result(
+            state.state if state else None,
+            HomeAssistantObserver(self.hass).robot(robot).error,
+            terminal_ready=detailed_status_is_dispatchable(
+                status.state if status else None,
+                required=bool(status_id),
+                ready_states=ready_states,
+            ),
+            dock_stable=bool(
+                state
+                and state.last_changed
+                and ready_confirmation_elapsed(
+                    state.last_changed, now, READY_CONFIRMATION_DELAY
+                )
+            ),
+            startup_settling=bool(
+                self._startup_state_settle_until
+                and now < self._startup_state_settle_until
+            ),
+        )
+
     async def _async_recheck_robot_hold(
         self, robot_registry_id: str
     ) -> SchedulerHaltRecheckResult:
@@ -585,39 +622,8 @@ class ApplicationFaultMixin:
                 return SchedulerHaltRecheckResult(False, "recovery_target_unavailable")
             state = self.hass.states.get(robot.entity_id)
             state_text = state.state if state else None
-            observed = HomeAssistantObserver(self.hass).robot(robot)
-            capabilities = robot.adapter_capabilities
-            status_id = (
-                capabilities.completion_status_entity_id
-                or capabilities.readiness_entity_id
-            )
-            ready_states = (
-                capabilities.terminal_completion_states
-                if capabilities.completion_status_entity_id
-                else capabilities.readiness_states
-            )
-            status = self.hass.states.get(status_id) if status_id else None
             now = _application_now()
-            result = robot_hold_recheck_result(
-                state_text,
-                observed.error,
-                terminal_ready=detailed_status_is_dispatchable(
-                    status.state if status else None,
-                    required=bool(status_id),
-                    ready_states=ready_states,
-                ),
-                dock_stable=bool(
-                    state
-                    and state.last_changed
-                    and ready_confirmation_elapsed(
-                        state.last_changed, now, READY_CONFIRMATION_DELAY
-                    )
-                ),
-                startup_settling=bool(
-                    self._startup_state_settle_until
-                    and now < self._startup_state_settle_until
-                ),
-            )
+            result = self._robot_hold_recheck(robot, now)
             if not result.cleared:
                 self._sync_robot_hold_issues()
                 self._notify_listeners()
